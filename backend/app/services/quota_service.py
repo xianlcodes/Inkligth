@@ -34,7 +34,7 @@ _table_ready = False
 
 
 async def _ensure_quota_table() -> None:
-    """确保 user_quotas 表与 prefer_free 列存在（幂等，仅首次或检测到缺失时执行）。"""
+    """确保 user_quotas 表与新增列存在（幂等，仅首次或检测到缺失时执行）。"""
     global _table_ready
     if _table_ready:
         return
@@ -43,19 +43,26 @@ async def _ensure_quota_table() -> None:
         await conn.run_sync(
             AlibabaBase.metadata.create_all, tables=[UserQuota.__table__]
         )
-        # 列自愈：create_all 不会给已存在的表加新列，这里补 ALTER。
-        # 「列已存在」的错误（重复执行/旧库已手工加过列）直接忽略。
-        heals = [
-            ("prefer_free", "BOOLEAN NOT NULL DEFAULT FALSE"),
-            ("daily_used", "INTEGER NOT NULL DEFAULT 0"),
-            ("daily_date", "VARCHAR(10)"),
-        ]
-        for column, ddl in heals:
+
+    # 列自愈：create_all 不会给已存在的表加新列，这里补 ALTER。
+    # ⚠️ 每条 ALTER 必须用独立事务：PostgreSQL 事务内任一语句失败会中止整个
+    # 事务，后续语句全部报 InFailedSQLTransactionError——曾因此导致补列永远
+    # 失败（第一条 prefer_free 撞"已存在"被吞掉后，事务已中止），/users/me
+    # 的额度查询持续报错、额度信息始终回退默认值 0。
+    # ADD COLUMN IF NOT EXISTS 幂等，列已存在时不再报错。
+    heals = [
+        ("prefer_free", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("daily_used", "INTEGER NOT NULL DEFAULT 0"),
+        ("daily_date", "VARCHAR(10)"),
+    ]
+    for column, ddl in heals:
+        async with alibaba_engine.begin() as conn:
             try:
                 await conn.execute(text(
-                    f"ALTER TABLE user_quotas ADD COLUMN {column} {ddl}"
+                    f"ALTER TABLE user_quotas ADD COLUMN IF NOT EXISTS {column} {ddl}"
                 ))
             except Exception as e:
+                # 非 PostgreSQL 方言不支持 IF NOT EXISTS 时的兜底：重复列忽略
                 if 'duplicate column' not in str(e).lower() and 'already exists' not in str(e).lower():
                     raise
     _table_ready = True
