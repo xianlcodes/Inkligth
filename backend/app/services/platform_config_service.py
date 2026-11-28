@@ -1,11 +1,12 @@
 """平台 AI 配置：管理员在后台「系统配置」页可视化管理的免费额度凭据。
 
-五个 SystemConfig 键（category=platform，运行时生效，无需重启）：
+六个 SystemConfig 键（category=platform，运行时生效，无需重启）：
 - platform_ai_key:             平台兜底 API Key（**Fernet 加密存储**，接口只回掩码）
 - platform_ai_base_url:        兜底服务地址（默认智谱）
 - platform_ai_model:           免费档模型（默认 glm-4.7-flash；勿填付费模型以免消耗余额）
-- platform_quota_unlimited:    不限量开关（开启后免费额度不限次数，每日次数设置失效）
-- platform_free_translations:  每用户每日免费翻译次数（不限量未开启时生效；默认 1）
+- platform_quota_unlimited:    不限量开关（开启后免费额度不限次数，每月次数设置失效）
+- platform_free_translations:  每用户每月免费翻译次数（不限量未开启时生效；默认 3）
+- platform_invite_reward_quota: 邀请奖励——每成功邀请一位新用户注册，邀请者获得的次数（默认 2）
 
 解析优先级：SystemConfig 后台值（非空时）→ .env 环境变量 → 内置默认。
 后台保存行为（platform_ai_key 特殊处理）：
@@ -27,8 +28,11 @@ logger = logging.getLogger(__name__)
 
 SECRET_KEY_NAME = "platform_ai_key"
 
-# 不限量开关：开启后免费额度不限次数（每日次数设置失效）
+# 不限量开关：开启后免费额度不限次数（每月次数设置失效）
 UNLIMITED_KEY = "platform_quota_unlimited"
+
+# 邀请奖励：每成功邀请一位新用户注册，邀请者获得的翻译次数
+INVITE_REWARD_KEY = "platform_invite_reward_quota"
 
 # 配置项在管理页的分组归属：其余键归入「平台免费额度」卡片
 RECALL_SWITCH_KEY = "recall_emails_enabled"
@@ -64,14 +68,15 @@ _CONFIG_LABELS = {
     "platform_ai_base_url": "平台兜底服务地址",
     "platform_ai_model": "平台兜底模型（免费档）",
     UNLIMITED_KEY: "开启不限量额度",
-    "platform_free_translations": "每用户每日免费翻译次数",
+    "platform_free_translations": "每用户每月免费翻译次数",
+    INVITE_REWARD_KEY: "邀请奖励翻译次数",
 }
 
 _CONFIG_DESCRIPTIONS = {
     "recall_no_upload_subject": "发给「注册后一直没有使用」用户的邮件标题。留空使用内置默认文案。",
-    "recall_no_upload_body": "发给「注册后一直没有使用」用户的邮件正文（HTML，可直接改文字）。留空使用内置默认文案。",
+    "recall_no_upload_body": "发给「注册后一直没有使用」用户的邮件正文（HTML）。留空使用内置默认文案。",
     "recall_inactive_subject": "发给「30~60 天未登录」用户的邮件标题。留空使用内置默认文案。",
-    "recall_inactive_body": "发给「30~60 天未登录」用户的邮件正文（HTML，可直接改文字）。留空使用内置默认文案。",
+    "recall_inactive_body": "发给「30~60 天未登录」用户的邮件正文（HTML）。留空使用内置默认文案。",
     "recall_emails_enabled": (
         "每天 10:00 自动发送提醒邮件：注册满 3 天未上传文献的用户，以及 30~60 天未登录的用户。"
         "每个用户每种邮件最多收到一封，不会重复骚扰。"
@@ -84,8 +89,9 @@ _CONFIG_DESCRIPTIONS = {
     "platform_ai_key": "新用户免费翻译使用的服务 Key。保存后立即生效；列表中只显示掩码，提交含****的值表示不修改。",
     "platform_ai_base_url": "平台免费额度调用的服务地址（OpenAI 兼容）。",
     "platform_ai_model": "平台免费额度调用的模型。务必使用免费档模型（如 glm-4.7-flash），填付费模型会消耗账户余额！",
-    UNLIMITED_KEY: "开启后所有用户的平台免费翻译不再限次数（下方每日次数设置不再生效）。关闭时按「每用户每日免费翻译次数」限额。",
-    "platform_free_translations": "不限量未开启时，每个用户每天可用的平台免费 PDF 翻译次数，每天自动重置。设为 0 停用免费额度。签到里程碑奖励的赠送额度在每日次数用完后自动启用。（填 -1 等效于开启不限量，兼容旧写法）",
+    UNLIMITED_KEY: "开启后所有用户的平台免费翻译不再限次数（下方每月次数设置不再生效）。关闭时按每月次数限额。",
+    "platform_free_translations": "不限量未开启时，每个用户每月可用的平台免费 PDF 翻译次数，每月 1 日自动重置。设为 0 停用免费额度。邀请奖励、签到里程碑的赠送余额在每月次数用完后自动启用。",
+    INVITE_REWARD_KEY: "每成功邀请一位新用户注册，邀请者获得的额外翻译次数（加入奖励余额，月度次数用完后可用）。设为 0 关闭邀请奖励。",
 }
 
 _BUILTIN_DEFAULTS = {
@@ -99,7 +105,8 @@ _BUILTIN_DEFAULTS = {
     "platform_ai_base_url": "https://open.bigmodel.cn/api/paas/v4",
     "platform_ai_model": "glm-4.7-flash",
     UNLIMITED_KEY: "false",
-    "platform_free_translations": "1",
+    "platform_free_translations": "3",
+    INVITE_REWARD_KEY: "2",
 }
 
 # 供应商预设（用户 AI 设置页下拉动态读取；管理员可在系统配置 provider_presets 编辑 JSON）
@@ -138,12 +145,14 @@ class PlatformConfigService:
                     "platform_ai_model": "platform",
                     UNLIMITED_KEY: "platform",
                     "platform_free_translations": "platform",
+                    INVITE_REWARD_KEY: "platform",
                     "recall_emails_enabled": "notification",
                 }
                 type_of = {
                     PROVIDER_PRESETS_KEY: "textarea",
                     UNLIMITED_KEY: "toggle",
                     "platform_free_translations": "number",
+                    INVITE_REWARD_KEY: "number",
                     "recall_emails_enabled": "toggle",
                     "recall_no_upload_subject": "text",
                     "recall_inactive_subject": "text",
@@ -167,7 +176,7 @@ class PlatformConfigService:
                     await db.commit()
                     logger.info("平台 AI 配置项已写入系统配置: %s", sorted(missing))
                 # 语义变更时同步刷新说明/名称（仅 label/description，不覆盖管理员配置的 value）：
-                # platform_free_translations 语义为「每人每天 N 次」，老库的旧文案看不到新语义提示
+                # platform_free_translations 语义为「每人每月 N 次」，老库的旧文案看不到新语义提示
                 await db.execute(
                     update(SystemConfig)
                     .where(SystemConfig.key == "platform_free_translations")
@@ -192,20 +201,20 @@ class PlatformConfigService:
         return str(row.value).strip()
 
     @staticmethod
-    async def get_free_translations() -> tuple[int, bool]:
-        """解析免费额度配置（不解密兜底 Key，供额度服务高频调用）。
+    async def get_monthly_free_quota() -> tuple[int, bool]:
+        """解析月度免费额度配置（不解密兜底 Key，供额度服务高频调用）。
 
-        返回 (daily_limit, unlimited)：
-        - platform_quota_unlimited 开关开启 → unlimited=True，daily_limit 归 0，
+        返回 (monthly_limit, unlimited)：
+        - platform_quota_unlimited 开关开启 → unlimited=True，monthly_limit 归 0，
           额度逻辑全部走不限量分支；
-        - 关闭时 daily_limit = platform_free_translations 值（每人每天次数，
-          0 = 停用；-1 为兼容旧写法，等效于开启不限量）。
+        - 关闭时 monthly_limit = platform_free_translations 值（每人每月次数，
+          0 = 停用免费额度）。
         优先级：后台配置 → 环境变量 PLATFORM_FREE_TRANSLATIONS → 内置默认。
         """
         raw_toggle = await PlatformConfigService._get_raw(UNLIMITED_KEY)
         unlimited = bool(raw_toggle) and raw_toggle.strip().lower() in ("true", "1")
         if unlimited:
-            # 不限量：daily_limit 归 0，所有额度判断走 unlimited 分支
+            # 不限量：monthly_limit 归 0，所有额度判断走 unlimited 分支
             return 0, True
 
         raw = await PlatformConfigService._get_raw("platform_free_translations")
@@ -213,12 +222,19 @@ class PlatformConfigService:
         try:
             val = int(raw)
         except ValueError:
-            logger.warning("platform_free_translations 配置非法（%r），回退默认 1", raw)
-            return 1, False
-        if val == -1:
-            # 兼容旧写法：-1 等效于开启不限量
-            return 0, True
+            logger.warning("platform_free_translations 配置非法（%r），回退默认 3", raw)
+            return 3, False
         return max(0, val), False
+
+    @staticmethod
+    async def get_invite_reward_quota() -> int:
+        """邀请奖励次数：每成功邀请一位新用户注册，邀请者获得的次数（0 = 关闭）。"""
+        raw = await PlatformConfigService._get_raw(INVITE_REWARD_KEY)
+        try:
+            return max(0, int(raw)) if raw else 2
+        except ValueError:
+            logger.warning("platform_invite_reward_quota 配置非法（%r），回退默认 2", raw)
+            return 2
 
     @staticmethod
     async def resolve() -> dict:

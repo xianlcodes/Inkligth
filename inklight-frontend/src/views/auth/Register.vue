@@ -243,6 +243,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import TypewriterHeader from '@/components/business/TypewriterHeader.vue'
@@ -385,7 +386,14 @@ async function refreshCaptcha() {
   }
 }
 
+const route = useRoute()
+
 onMounted(() => {
+  // 邀请链接 /register?invite=CODE 自动预填邀请码
+  const invite = route.query.invite
+  if (typeof invite === 'string' && invite) {
+    registerForm.inviteCode = invite
+  }
   refreshCaptcha()
 })
 </script>

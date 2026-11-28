@@ -102,6 +102,34 @@ class InvitationService:
         await db.commit()
         logger.info(f"Invitation processed: {invite_code} -> inviter={invitation.inviter_id}, invitee={invitee_id}")
 
+        # 翻译额度奖励 + 站内通知（额度/通知失败不影响注册主流程）
+        try:
+            from app.services.platform_config_service import PlatformConfigService
+            from app.services.quota_service import QuotaService
+            from app.services.notification_service import NotificationService
+
+            reward = await PlatformConfigService.get_invite_reward_quota()
+            if reward > 0:
+                await QuotaService.add_free(
+                    invitation.inviter_id, reward, reason=f"邀请奖励({invitee_email})"
+                )
+            invitee_email_display = invitee_email or ""
+            await NotificationService.notify(
+                invitation.inviter_id,
+                "invite_success",
+                "邀请成功！翻译额度已到账",
+                f"好友 {invitee_email_display} 通过你的邀请注册研墨，"
+                + (f"你的免费翻译额度 +{reward} 次。" if reward > 0 else ""),
+            )
+            await NotificationService.notify(
+                invitee_id,
+                "welcome",
+                "欢迎使用研墨",
+                "上传文献即可体验保留原排版的文献翻译，每月都有免费额度。",
+            )
+        except Exception:
+            logger.warning("邀请奖励/通知发放失败（不影响注册）", exc_info=True)
+
     @staticmethod
     async def ensure_user_invite_code(db: AsyncSession, user: User) -> str:
         if user.invite_code:

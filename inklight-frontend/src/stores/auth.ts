@@ -19,7 +19,7 @@ interface User {
   free_translations_used: number
   prefer_free_quota: boolean  // 翻译通道偏好：优先使用免费额度
   free_quota_unlimited: boolean // 平台不限量模式：免费额度永不耗尽
-  free_quota_daily_limit: number // 每日免费次数上限（正数 = 每日限额模式）
+  free_quota_monthly_limit: number // 每月免费次数上限（正数 = 月度限额模式）
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -57,7 +57,7 @@ export const useAuthStore = defineStore('auth', () => {
       free_translations_used: 0,
       prefer_free_quota: false,
       free_quota_unlimited: false,
-      free_quota_daily_limit: 0,
+      free_quota_monthly_limit: 0,
     }
     try {
       await fetchUser()

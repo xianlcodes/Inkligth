@@ -57,12 +57,16 @@
             <div class="field-tip warning">⚠ 一定要填免费档模型；填了付费模型会持续消耗你的账户余额。</div>
           </el-form-item>
           <el-form-item label="开启不限量">
-            <el-switch v-model="platformForm.unlimited" active-text="不限量" inactive-text="按日限额" />
-            <div class="field-tip">开启后所有用户的免费翻译不限次数（下方每日次数设置不再生效）。关闭时按每日次数限额。</div>
+            <el-switch v-model="platformForm.unlimited" active-text="不限量" inactive-text="按月限额" />
+            <div class="field-tip">开启后所有用户的免费翻译不限次数（下方每月次数设置不再生效）。关闭时按每月次数限额。</div>
           </el-form-item>
-          <el-form-item label="每日次数">
+          <el-form-item label="每月次数">
             <el-input-number v-model="platformForm.free" :min="0" :max="99" :disabled="platformForm.unlimited" />
-            <span class="field-tip ml-2">次/人/天（不限量未开启时生效；每天自动重置，设为 0 停用免费额度）</span>
+            <span class="field-tip ml-2">次/人/月（不限量未开启时生效；每月 1 日自动重置，设为 0 停用免费额度）</span>
+          </el-form-item>
+          <el-form-item label="邀请奖励">
+            <el-input-number v-model="platformForm.inviteReward" :min="0" :max="99" />
+            <span class="field-tip ml-2">次/人（每成功邀请 1 位新用户注册，邀请者获得的额外次数；设为 0 关闭邀请奖励）</span>
           </el-form-item>
 
           <div class="quota-stats text-xs text-slate-500 mb-3">
@@ -498,7 +502,7 @@ async function refreshQuotaAfterConfigChange() {
   const u = authStore.user
   const backendMatches = platformForm.value.unlimited
     ? !!u?.free_quota_unlimited
-    : u?.free_quota_daily_limit === platformForm.value.free
+    : u?.free_quota_monthly_limit === platformForm.value.free
   if (!backendMatches) {
     ElMessage.warning({
       message: '已保存，但后端返回的额度与配置不一致——后端可能仍是旧版本，请重新部署/重启后端后再验证。',
@@ -520,7 +524,7 @@ const savingPlatform = ref(false)
 const savingPresets = ref(false)
 const recallSaving = ref(false)
 
-const platformForm = ref({ keyInput: '', baseUrl: '', model: '', unlimited: false, free: 1 })
+const platformForm = ref({ keyInput: '', baseUrl: '', model: '', unlimited: false, free: 3, inviteReward: 2 })
 const platformKeyMasked = ref('')
 const presetRows = ref<{ provider: string; label: string; base_url: string; model: string; free: boolean; note: string }[]>([])
 const recallEnabled = ref(false)
@@ -684,7 +688,8 @@ function syncPlatformForm() {
   platformForm.value.model = findByKey('platform_ai_model')?.value || ''
   const unlimitedRaw = (findByKey('platform_quota_unlimited')?.value || '').trim().toLowerCase()
   platformForm.value.unlimited = unlimitedRaw === 'true' || unlimitedRaw === '1'
-  platformForm.value.free = Number(findByKey('platform_free_translations')?.value ?? 1) || 0
+  platformForm.value.free = Number(findByKey('platform_free_translations')?.value ?? 3) || 0
+  platformForm.value.inviteReward = Number(findByKey('platform_invite_reward_quota')?.value ?? 2) || 0
 }
 
 async function savePlatform() {
@@ -710,6 +715,7 @@ async function savePlatform() {
     await updateSystemConfig('platform_ai_model', { value: platformForm.value.model.trim() })
     await updateSystemConfig('platform_quota_unlimited', { value: platformForm.value.unlimited ? 'true' : 'false' })
     await updateSystemConfig('platform_free_translations', { value: String(platformForm.value.free) })
+    await updateSystemConfig('platform_invite_reward_quota', { value: String(platformForm.value.inviteReward) })
     ElMessage.success('平台免费额度设置已保存，立即生效')
     await loadConfigs()
     await refreshQuotaAfterConfigChange()

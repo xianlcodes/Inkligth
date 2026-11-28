@@ -152,6 +152,10 @@ app.add_middleware(
 
 # Routers
 app.include_router(health.router, prefix=settings.API_V1_STR)
+from app.routers.notifications import router as notifications_router
+from app.routers.public_meta import router as public_meta_router
+app.include_router(notifications_router, prefix=f"{settings.API_V1_STR}/notifications", tags=["notifications"])
+app.include_router(public_meta_router, prefix=f"{settings.API_V1_STR}/public", tags=["public"])
 app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"])
 app.include_router(users.router, prefix=f"{settings.API_V1_STR}/users", tags=["users"])
 app.include_router(literature.router, prefix=f"{settings.API_V1_STR}/literatures", tags=["literatures"])

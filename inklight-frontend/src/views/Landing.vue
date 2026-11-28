@@ -257,7 +257,7 @@
         <!-- ═══ CTA ═══ -->
         <section class="il-cta">
           <h2>准备开始你的高效研究了吗？</h2>
-          <p>注册即送 1 篇文献免费翻译（保留原排版的双语对照）；也支持配置自己的 AI Key 无限使用。</p>
+          <p>注册即享每月 {{ monthlyFreeQuota }} 篇文献免费翻译（保留原排版的双语对照）；邀请好友还能获得更多额度。</p>
           <div class="il-cta-actions">
             <a href="/register" class="il-btn il-btn-primary il-btn-lg">免费开始使用</a>
             <a href="/login" class="il-btn il-btn-ghost il-btn-lg">登录</a>
@@ -280,11 +280,20 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
+const monthlyFreeQuota = ref(3)
+
+onMounted(async () => {
+  try {
+    const res = await axios.get('/api/v1/public/quota-info')
+    monthlyFreeQuota.value = res.data.monthly_free_quota ?? 3
+  } catch { /* 拉取失败用默认值 */ }
+})
 const authStore = useAuthStore()
 
 onMounted(() => {

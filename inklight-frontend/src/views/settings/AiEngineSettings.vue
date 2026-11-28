@@ -19,7 +19,7 @@
       class="mb-4"
     >
       <template #title>
-        平台已赠送 {{ authStore.user.free_translations }} 篇文献免费翻译额度（上传文献后翻译时自动使用）。
+        本月免费翻译额度剩余 {{ authStore.user.free_translations }} 篇（上传文献后翻译时自动使用，每月 1 日重置）。
       </template>
       <span class="text-sm">
         配置自己的 AI Key 后不限量，并可解锁全文翻译、划词翻译、AI 解析、组会 PPT、学术写作等全部功能。
@@ -81,7 +81,7 @@
               v-for="p in providers"
               :key="p.provider"
               :value="p.provider"
-              :label="p.label + (p.free ? ' · 免费' : '')"
+              :label="p.label"
             />
           </el-select>
         </el-form-item>
@@ -128,9 +128,6 @@
           <el-button link type="primary" @click="$router.push('/tutorials')">可以看教程</el-button>
         </div>
 
-        <div v-if="selectedPresetNote && !testResult" class="mt-2">
-          <p class="text-xs text-slate-500">💡 {{ selectedPresetNote }}</p>
-        </div>
 
         <div v-if="testResult" class="mt-3">
           <el-alert :title="testResult.message" :type="testResult.success ? 'success' : 'error'" :closable="false" />
@@ -175,11 +172,6 @@ const FALLBACK_PRESETS: ProviderPreset[] = [
 ]
 
 const providers = ref<ProviderPreset[]>(FALLBACK_PRESETS)
-const selectedPresetNote = computed(() => {
-  const preset = providers.value.find((p) => p.provider === form.provider)
-  return preset?.note || ''
-})
-
 const apiBasePlaceholder = computed(() => {
   const key = form.provider?.toLowerCase()
   return providers.value.find((p) => p.provider === key)?.base_url || 'https://api.example.com/v1'

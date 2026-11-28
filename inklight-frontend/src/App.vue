@@ -89,7 +89,7 @@
         </div>
         <div v-if="authStore.user.has_ai_engine" class="sidebar-quota-remaining text-xs mt-1">
           <template v-if="quotaUnlimited">平台额度 · 不限量</template>
-          <template v-else>今日免费额度剩余
+          <template v-else>本月免费额度剩余
             <span class="font-semibold">{{ authStore.user.free_translations ?? 0 }}</span> 次
           </template>
         </div>
@@ -108,19 +108,23 @@
         <template v-else>
           <div class="sidebar-quota-text flex items-baseline gap-0_5">
             <span class="text-lg font-bold">{{ quotaUnlimited ? '不限量' : (authStore.user.free_translations ?? 0) }}</span>
-            <span class="text-xs">{{ quotaUnlimited ? '免费翻译' : '次 · 今日可用' }}</span>
+            <span class="text-xs">{{ quotaUnlimited ? '免费翻译' : '次 · 本月可用' }}</span>
           </div>
           <div
             class="sidebar-quota-remaining text-xs mt-0_5"
             :class="{ warning: !quotaUnlimited && (authStore.user.free_translations ?? 0) <= 0 }"
           >
-            {{ quotaUnlimited || (authStore.user?.free_translations ?? 0) > 0 ? '上传文献即可使用，明天自动恢复' : '今日额度已用完，明天自动恢复' }}
+            {{ quotaUnlimited || (authStore.user?.free_translations ?? 0) > 0 ? '上传文献即可使用' : '本月额度已用完，邀请好友可得额外额度' }}
           </div>
           <el-button size="small" text type="primary" class="mt-1 quota-go-btn" @click="goQuotaTarget">
             {{ quotaUnlimited || (authStore.user?.free_translations ?? 0) > 0 ? '去翻译文献' : '去配置 AI Key' }}
             <el-icon :size="12"><ArrowRight /></el-icon>
           </el-button>
         </template>
+        <el-button size="small" text type="primary" class="mt-1 quota-invite-btn" @click="openInviteDialog">
+          <el-icon :size="12"><UserPlus /></el-icon>
+          邀请好友，每邀 1 人 +{{ inviteReward }} 篇
+        </el-button>
       </div>
 
       <div class="sidebar-storage" v-if="storageInfo">
@@ -200,6 +204,7 @@
         </div>
         <div class="header-right flex items-center gap-4">
           <span class="user-email text-sm font-medium">{{ authStore.user?.username || authStore.user?.email }}</span>
+          <NotificationBell v-if="authStore.isLoggedIn" />
           <CheckInPopover
             :visible="checkInVisible"
             @update:visible="checkInVisible = $event"
@@ -281,6 +286,7 @@
     </el-container>
   </el-container>
   <FeedbackButton v-if="showAppLayout" />
+  <InviteDialog v-model="inviteDialogVisible" />
 
   <!-- QQ 群二维码弹窗 -->
   <el-dialog
@@ -325,6 +331,10 @@ import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
 import { useTutorial } from '@/composables/useTutorial'
+import { usePlatformMeta } from '@/composables/usePlatformMeta'
+import { inviteDialogVisible, openInviteDialog } from '@/composables/useInviteDialog'
+import NotificationBell from '@/components/business/NotificationBell.vue'
+import InviteDialog from '@/components/business/InviteDialog.vue'
 import { searchLiterature, type SearchResultItem } from '@/api/search'
 import { getActiveAnnouncements, getPublicAnnouncements, type Announcement } from '@/api/announcement'
 import { getStorage } from '@/api/storage'
@@ -332,7 +342,7 @@ import { applyTheme, findThemeByColor } from '@/utils/themes'
 import quillLogo from '@/assets/quill.png'
 import CheckInPopover from '@/components/CheckInPopover.vue'
 import FeedbackButton from '@/components/business/FeedbackButton.vue'
-import { House, BookOpen, LibraryBig, NotebookPen, PenLine, ChartLine, Settings, LogOut, CircleUserRound, Search, FileText, LoaderCircle, X, Bell, PanelLeftClose, PanelLeftOpen, FolderOpen, LayoutGrid, CircleHelp, Wrench, MessageSquareMore, Copy, ArrowRight, WandSparkles, CheckCheck } from 'lucide-vue-next'
+import { House, BookOpen, LibraryBig, NotebookPen, PenLine, ChartLine, Settings, LogOut, CircleUserRound, Search, FileText, LoaderCircle, X, Bell, PanelLeftClose, PanelLeftOpen, FolderOpen, LayoutGrid, CircleHelp, Wrench, MessageSquareMore, Copy, ArrowRight, WandSparkles, CheckCheck, UserPlus } from 'lucide-vue-next'
 
 const route = useRoute()
 
@@ -348,6 +358,7 @@ const isAuthPage = computed(
 const showAppLayout = computed(() => authStore.isLoggedIn && !isAuthPage.value)
 
 const tutorial = useTutorial()
+const { inviteReward } = usePlatformMeta()
 const searchQuery = ref('')
 const searchResults = ref<SearchResultItem[]>([])
 const searching = ref(false)

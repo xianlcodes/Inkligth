@@ -31,7 +31,7 @@ class UserResponse(UserBase):
     free_translations_used: int = 0       # 累计消耗次数
     prefer_free_quota: bool = False       # 翻译通道偏好：优先使用免费额度
     free_quota_unlimited: bool = False    # 平台不限量模式（-1）：免费额度永不耗尽
-    free_quota_daily_limit: int = 0       # 每日免费次数上限（正数 = 每日限额模式）
+    free_quota_monthly_limit: int = 0     # 每月免费次数上限（正数 = 月度限额模式）
 
     class Config:
         from_attributes = True

@@ -15,7 +15,7 @@
           <el-radio-group v-model="channel" size="small">
             <el-radio-button value="own">我的 Key（无限量）</el-radio-button>
             <el-radio-button value="free" :disabled="!platformUnlimited && platformRemaining <= 0">
-              {{ platformUnlimited ? '免费额度（不限量）' : `免费额度（今日剩 ${platformRemaining} 次）` }}
+              {{ platformUnlimited ? '免费额度（不限量）' : `免费额度（本月剩 ${platformRemaining} 次）` }}
             </el-radio-button>
           </el-radio-group>
         </div>
@@ -29,7 +29,7 @@
           <template #title>
             {{ platformUnlimited
               ? '本次翻译使用平台免费额度（不限量），可随时改用自己的 Key。'
-              : `本次翻译使用平台免费额度（今日剩余 ${platformRemaining} 次），次日自动恢复。` }}
+              : `本次翻译使用平台免费额度（本月剩余 ${platformRemaining} 次）。` }}
           </template>
         </el-alert>
         <el-alert
@@ -40,7 +40,7 @@
           class="mb-3"
         >
           <template #title>
-            今日免费额度已用完，明天自动恢复。配置自己的 AI Key 后即可无限使用。
+            本月免费额度已用完。邀请好友注册可得额外额度，也可以配置自己的 AI Key 无限使用。
           </template>
         </el-alert>
         <el-form label-position="top" size="default">
@@ -205,6 +205,8 @@ import {
   checkExistingTranslation,
 } from '@/api/pdfTranslate'
 import { getBeijingAgeDays } from '@/utils/time'
+import { openInviteDialog } from '@/composables/useInviteDialog'
+import { usePlatformMeta } from '@/composables/usePlatformMeta'
 
 const props = defineProps<{
   modelValue: boolean
@@ -270,6 +272,7 @@ const hasOwnEngine = computed(() => !!aiEngineStore.defaultEngine)
 const platformRemaining = computed(() => authStore.user?.free_translations ?? 0)
 /** 平台不限量模式（后台配置 -1）：免费额度永不耗尽 */
 const platformUnlimited = computed(() => !!authStore.user?.free_quota_unlimited)
+const { inviteReward } = usePlatformMeta()
 
 // 弹窗打开时按账号偏好初始化通道
 watch(visible, (v) => {
@@ -391,11 +394,11 @@ async function handleStartTranslate() {
   if (!hasOwnEngine && !platformUnlimited && platformQuota <= 0) {
     try {
       await ElMessageBox.confirm(
-        '今日免费额度已用完，明天自动恢复；配置自己的 AI Key 后即可无限使用翻译、AI 问答、PPT 等全部功能。是否前往 AI 设置？',
+        `本月免费额度已用完。邀请好友注册研墨，每成功邀请 1 人你的免费额度 +${inviteReward.value} 篇；配置自己的 AI Key 也可无限使用全部功能。是否查看邀请奖励？`,
         '提示',
-        { confirmButtonText: '去配置', cancelButtonText: '取消', type: 'warning' },
+        { confirmButtonText: '去邀请', cancelButtonText: '取消', type: 'warning' },
       )
-      router.push('/settings/ai')
+      openInviteDialog()
     } catch { /* cancelled */ }
     return
   }

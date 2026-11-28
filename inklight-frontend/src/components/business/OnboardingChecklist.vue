@@ -24,7 +24,7 @@
             <div class="ob-step-desc">
               <template v-if="authStore.user?.free_quota_unlimited">平台免费额度不限量（保留原排版的双语对照）</template>
               <template v-else>
-                今日免费额度还剩
+                本月免费额度还剩
                 <strong>{{ authStore.user?.free_translations ?? 0 }}</strong>
                 次（保留原排版的双语对照）
               </template>
@@ -36,12 +36,12 @@
         <div class="ob-step" :class="{ done: stepKeyDone }">
           <span class="ob-check">{{ stepKeyDone ? '✓' : '3' }}</span>
           <div class="flex-1">
-            <div class="ob-step-title">（可选）配置自己的 AI Key，解锁无限量</div>
+            <div class="ob-step-title">邀请好友，免费额度翻倍</div>
             <div class="ob-step-desc">
-              免费 Key 获取方式见<a href="/tutorials" class="ob-link">使用教程</a>；配置后全文翻译、AI 问答、组会 PPT 全部不限量
+              每成功邀请 1 位好友注册研墨，你的免费翻译额度 +{{ inviteReward }} 篇
             </div>
           </div>
-          <el-button v-if="!stepKeyDone" size="small" @click="$router.push('/settings/ai')">去配置</el-button>
+          <el-button v-if="!stepKeyDone" size="small" type="primary" plain @click="openInviteDialog()">去邀请</el-button>
         </div>
       </div>
     </el-card>
@@ -52,9 +52,12 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { getLiteratures } from '@/api/literature'
+import { openInviteDialog } from '@/composables/useInviteDialog'
+import { usePlatformMeta } from '@/composables/usePlatformMeta'
 
 const DISMISS_KEY = 'onboarding_checklist_dismissed_v1'
 const authStore = useAuthStore()
+const { inviteReward } = usePlatformMeta()
 const dismissed = ref(localStorage.getItem(DISMISS_KEY) === '1')
 const literatureCount = ref<number | null>(null)
 
