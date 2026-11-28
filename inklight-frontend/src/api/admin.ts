@@ -225,3 +225,19 @@ export function sendRecallEmails(payload: { recall_type: string; user_ids: strin
     payload,
   )
 }
+
+export interface NotificationBroadcastPayload {
+  target: 'all' | 'users' | 'segment'
+  emails?: string[]
+  segment?: 'no_engine' | 'has_engine' | 'never_used' | null
+  title: string
+  content?: string | null
+}
+
+export async function previewNotificationBroadcast(payload: NotificationBroadcastPayload) {
+  return apiClient.post<{ count: number }>('/admin/notifications/preview', payload)
+}
+
+export async function broadcastNotification(payload: NotificationBroadcastPayload) {
+  return apiClient.post<{ count: number }>('/admin/notifications/broadcast', payload)
+}

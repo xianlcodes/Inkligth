@@ -103,3 +103,64 @@ class NotificationService:
                 .values(is_read=True)
             )
             await session.commit()
+
+    @staticmethod
+    async def resolve_recipient_ids(db, target: str, emails: list[str], segment: str | None) -> list[str]:
+        """解析群发目标用户 id 列表（users / ai_engines / user_quotas 同库，单会话完成）。
+
+        target: all=全部用户 | users=指定邮箱 | segment=按类型筛选
+        segment: no_engine=未配置 AI Key | has_engine=已配置自有 Key | never_used=从未使用过免费额度
+        """
+        from sqlalchemy import func as sa_func
+        from app.models.user import User
+        from app.models.ai_engine import AIEngine
+        from app.models.user_quota import UserQuota
+
+        if target == "users":
+            normalized = [e.strip().lower() for e in (emails or []) if e.strip()]
+            if not normalized:
+                return []
+            return (await db.execute(
+                select(User.id).where(sa_func.lower(User.email).in_(normalized))
+            )).scalars().all()
+
+        if target == "segment":
+            engine_users = select(AIEngine.user_id).distinct()
+            if segment == "has_engine":
+                return (await db.execute(
+                    select(User.id).where(User.id.in_(engine_users))
+                )).scalars().all()
+            if segment == "no_engine":
+                return (await db.execute(
+                    select(User.id).where(User.id.not_in(engine_users))
+                )).scalars().all()
+            if segment == "never_used":
+                used = select(UserQuota.user_id).where(UserQuota.used_count > 0)
+                return (await db.execute(
+                    select(User.id).where(User.id.not_in(used))
+                )).scalars().all()
+            return []
+
+        if target == "all":
+            return (await db.execute(select(User.id))).scalars().all()
+        return []
+
+    @staticmethod
+    async def broadcast(title: str, content: str | None, recipient_ids: list[str]) -> int:
+        """向指定用户批量写入站内通知（type=system），返回实际发送人数。"""
+        if not recipient_ids:
+            return 0
+        await _ensure_table()
+        async with AlibabaSessionLocal() as session:
+            session.add_all([
+                Notification(
+                    id=str(uuid.uuid4()),
+                    user_id=uid,
+                    type="system",
+                    title=title[:100],
+                    content=content[:500] if content else None,
+                )
+                for uid in recipient_ids
+            ])
+            await session.commit()
+        return len(recipient_ids)

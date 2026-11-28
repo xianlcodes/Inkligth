@@ -28,6 +28,65 @@
       </el-select>
     </div>
 
+    <!-- ═══ 站内通知群发（铃铛收件箱） ═══ -->
+    <el-card shadow="never" class="mb-4">
+      <template #header>
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="card-title">🔔 站内通知群发</h3>
+            <p class="card-desc">发送到用户右上角铃铛收件箱（区别于下方全站公告栏）。保存后用户 1 分钟内可见未读红点。</p>
+          </div>
+        </div>
+      </template>
+
+      <el-form label-position="top" class="max-w-[640px]">
+        <el-form-item label="发送范围">
+          <el-radio-group v-model="broadcast.target">
+            <el-radio-button value="all">全部用户</el-radio-button>
+            <el-radio-button value="segment">按类型筛选</el-radio-button>
+            <el-radio-button value="users">指定用户</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+
+        <el-form-item v-if="broadcast.target === 'segment'" label="用户类型">
+          <el-select v-model="broadcast.segment" style="width: 320px">
+            <el-option label="未配置 AI Key 的用户（免费额度用户）" value="no_engine" />
+            <el-option label="已配置自有 Key 的用户" value="has_engine" />
+            <el-option label="从未使用过免费额度的用户" value="never_used" />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item v-if="broadcast.target === 'users'" label="用户邮箱（每行一个，逗号分隔也可以）">
+          <el-input
+            v-model="broadcast.emailsText"
+            type="textarea"
+            :rows="3"
+            placeholder="user1@example.com&#10;user2@example.com"
+          />
+        </el-form-item>
+
+        <el-form-item label="标题" required>
+          <el-input v-model="broadcast.title" maxlength="100" show-word-limit placeholder="通知标题（显示在铃铛面板）" />
+        </el-form-item>
+
+        <el-form-item label="内容">
+          <el-input
+            v-model="broadcast.content"
+            type="textarea"
+            :rows="4"
+            maxlength="500"
+            show-word-limit
+            placeholder="通知内容（可选，显示在标题下方）"
+          />
+        </el-form-item>
+
+        <div class="flex items-center gap-3">
+          <el-button type="primary" :loading="broadcastSending" @click="sendBroadcast">发送站内通知</el-button>
+          <span class="text-xs text-slate-500">将触达 <strong>{{ broadcastCount }}</strong> 位用户（范围变化后自动刷新）</span>
+        </div>
+      </el-form>
+    </el-card>
+
     <el-table
       :data="announcements"
       v-loading="loading"
@@ -137,7 +196,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, reactive, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, ArrowUpToLine } from 'lucide-vue-next'
 import { formatDateCN } from '@/utils/date'
@@ -145,9 +204,86 @@ import {
   getAnnouncements, createAnnouncement, updateAnnouncement, deleteAnnouncement,
   type Announcement,
 } from '@/api/announcement'
+import {
+  previewNotificationBroadcast, broadcastNotification, type NotificationBroadcastPayload,
+} from '@/api/admin'
 
 const loading = ref(false)
 const announcements = ref<Announcement[]>([])
+
+// ── 站内通知群发 ──
+const broadcast = reactive({
+  target: 'all' as 'all' | 'users' | 'segment',
+  segment: 'no_engine' as 'no_engine' | 'has_engine' | 'never_used',
+  emailsText: '',
+  title: '',
+  content: '',
+})
+const broadcastCount = ref(0)
+const broadcastSending = ref(false)
+let previewTimer: ReturnType<typeof setTimeout> | null = null
+
+function broadcastPayload(): NotificationBroadcastPayload {
+  const separators = /[\s,;，；]+/
+  return {
+    target: broadcast.target,
+    emails: broadcast.target === 'users'
+      ? broadcast.emailsText.split(separators).map(x => x.trim()).filter(Boolean)
+      : [],
+    segment: broadcast.target === 'segment' ? broadcast.segment : null,
+    title: broadcast.title,
+    content: broadcast.content || null,
+  }
+}
+
+async function previewBroadcast() {
+  try {
+    const res = await previewNotificationBroadcast(broadcastPayload())
+    broadcastCount.value = res.data.count
+  } catch {
+    // 预览失败保持上次人数
+  }
+}
+
+watch(broadcast, () => {
+  if (previewTimer) clearTimeout(previewTimer)
+  previewTimer = setTimeout(previewBroadcast, 400)
+}, { deep: true })
+
+onMounted(previewBroadcast)
+onUnmounted(() => { if (previewTimer) clearTimeout(previewTimer) })
+
+async function sendBroadcast() {
+  if (!broadcast.title.trim()) {
+    ElMessage.warning('请填写通知标题')
+    return
+  }
+  try {
+    const payload = broadcastPayload()
+    const pre = await previewNotificationBroadcast(payload)
+    if (pre.data.count <= 0) {
+      ElMessage.warning('没有匹配的接收用户，请调整发送范围')
+      return
+    }
+    await ElMessageBox.confirm(
+      `将向 ${pre.data.count} 位用户发送站内通知「${broadcast.title.trim()}」，确认发送？`,
+      '确认发送',
+      { confirmButtonText: '发送', cancelButtonText: '取消', type: 'warning' },
+    )
+    broadcastSending.value = true
+    const res = await broadcastNotification(payload)
+    ElMessage.success(`已发送给 ${res.data.count} 位用户`)
+    broadcast.title = ''
+    broadcast.content = ''
+    await previewBroadcast()
+  } catch (e: any) {
+    if (e === 'cancel' || e?.message === 'cancel') return
+    const raw = e?.response?.data?.detail
+    ElMessage.error(typeof raw === 'string' ? raw : raw?.message || '发送失败')
+  } finally {
+    broadcastSending.value = false
+  }
+}
 const filterScope = ref('')
 const filterPublished = ref<boolean | ''>('')
 const selectedIds = ref<string[]>([])

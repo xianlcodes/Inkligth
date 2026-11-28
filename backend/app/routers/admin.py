@@ -38,6 +38,7 @@ from app.services.log_viewer_service import LogViewerService
 from app.services.platform_config_service import PlatformConfigService, SECRET_KEY_NAME
 from app.models.recall_email_log import RecallEmailLog
 from app.services.email_service import _send_email
+from app.services.notification_service import NotificationService
 from app.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,54 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 def _check_admin(current_user: User):
     if not current_user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅管理员可执行此操作")
+
+
+# ---------------------------------------------------------------------------
+# 站内通知群发（铃铛收件箱）：全站 / 指定邮箱 / 按类型筛选
+# ---------------------------------------------------------------------------
+class NotificationBroadcastRequest(BaseModel):
+    target: str                                    # all | users | segment
+    emails: list[str] = []                         # target=users 时的邮箱列表
+    segment: Optional[str] = None                  # no_engine | has_engine | never_used
+    title: str
+    content: Optional[str] = None
+
+
+@router.post("/notifications/preview")
+async def preview_notification_broadcast(
+    data: NotificationBroadcastRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """预览群发将触达的用户人数（不写入）。"""
+    _check_admin(current_user)
+    ids = await NotificationService.resolve_recipient_ids(db, data.target, data.emails, data.segment)
+    return {"count": len(ids)}
+
+
+@router.post("/notifications/broadcast")
+async def broadcast_notification(
+    data: NotificationBroadcastRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _check_admin(current_user)
+    title = (data.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="通知标题不能为空")
+    ids = await NotificationService.resolve_recipient_ids(db, data.target, data.emails, data.segment)
+    if not ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="没有匹配的接收用户，请检查发送范围")
+    count = await NotificationService.broadcast(title, (data.content or "").strip() or None, ids)
+    await AdminService.create_log(
+        db, user_id=str(current_user.id), user_email=current_user.email,
+        action="broadcast_notification", resource="notification", resource_id=None,
+        detail=f"向 {count} 位用户发送站内通知: {title}",
+        ip_address=request.client.host if request.client else None,
+    )
+    logger.info("站内通知群发: by=%s count=%d title=%s", current_user.email, count, title)
+    return {"count": count}
 
 
 # ---------------------------------------------------------------------------
@@ -396,7 +445,7 @@ async def send_recall_emails_manually(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择至少一位用户")
 
     import asyncio
-    from app.services.email_service import _send_email as _sync_send
+    from app.services.email_service import _send_email
 
     subject, html, text = await render_recall_email(payload.recall_type)
     sent, failed, errors = 0, 0, []
