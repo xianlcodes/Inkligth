@@ -91,41 +91,44 @@
       :data="announcements"
       v-loading="loading"
       stripe
+      border
       @selection-change="(rows: any[]) => selectedIds = rows.map((r: any) => r.id)"
     >
-      <el-table-column type="selection" width="50" />
+      <el-table-column type="selection" width="45" />
       <el-table-column prop="title" label="标题" min-width="200" />
-      <el-table-column label="级别" width="90" align="center">
+      <el-table-column label="级别" width="90" align="center" class-name="nowrap-cell">
         <template #default="{ row }">
           <el-tag :type="row.level === 'warning' ? 'warning' : row.level === 'success' ? 'success' : 'info'" size="small">
             {{ levelLabel(row.level) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="范围" width="90" align="center">
+      <el-table-column label="范围" width="85" align="center" class-name="nowrap-cell">
         <template #default="{ row }">
           <el-tag :type="row.scope === 'site_wide' ? 'danger' : ''" size="small">
             {{ row.scope === 'site_wide' ? '全站' : '登录后' }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="80" align="center">
+      <el-table-column label="状态" width="85" align="center" class-name="nowrap-cell">
         <template #default="{ row }">
           <span :class="['status-badge', row.is_published ? 'published' : 'draft']">
             {{ row.is_published ? '已发布' : '草稿' }}
           </span>
         </template>
       </el-table-column>
-      <el-table-column label="置顶" width="70" align="center">
+      <el-table-column label="置顶" width="60" align="center">
         <template #default="{ row }">
           <el-icon v-if="row.is_pinned" color="var(--accent-primary)"><ArrowUpToLine /></el-icon>
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column prop="created_at" label="创建时间" width="160">
-        <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
+      <el-table-column prop="created_at" label="创建时间" width="150" class-name="nowrap-cell">
+        <template #default="{ row }">
+          <span class="nowrap">{{ formatDate(row.created_at) }}</span>
+        </template>
       </el-table-column>
-      <el-table-column label="操作" width="260" align="center" fixed="right">
+      <el-table-column label="操作" width="210" align="center" fixed="right">
         <template #default="{ row }">
           <el-button size="small" text type="primary" @click="openEditDialog(row)">编辑</el-button>
           <el-button size="small" text :type="row.is_published ? 'warning' : 'success'" @click="togglePublish(row)">
@@ -139,6 +142,8 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <div class="table-bottom-space"></div>
 
     <el-empty v-if="!loading && announcements.length === 0" description="暂无通知" />
 
@@ -397,6 +402,37 @@ onMounted(() => { loadAnnouncements() })
 <style scoped>
 .admin-page {
   max-width: 1200px;
+  padding-bottom: 40px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+:deep(.nowrap-cell .cell) {
+  white-space: nowrap;
+}
+
+:deep(.status-badge) {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+:deep(.status-badge.published) {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.1);
+}
+
+:deep(.status-badge.draft) {
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.table-bottom-space {
+  height: 28px;
 }
 
 .section-bar {

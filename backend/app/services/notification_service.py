@@ -6,7 +6,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select, update, func
+from sqlalchemy import select, update, delete as sa_delete, func
 
 from app.db.database import AlibabaBase, AlibabaSessionLocal
 from app.models.notification import Notification
@@ -90,6 +90,20 @@ class NotificationService:
                     Notification.user_id == user_id,
                 )
                 .values(is_read=True)
+            )
+            await session.commit()
+
+    @staticmethod
+    async def delete_for_user(user_id: str, notification_id: str) -> None:
+        """删除用户自己的通知（铃铛面板“查看后可删除”）。"""
+        await _ensure_table()
+        async with AlibabaSessionLocal() as session:
+            await session.execute(
+                sa_delete(Notification)
+                .where(
+                    Notification.id == notification_id,
+                    Notification.user_id == user_id,
+                )
             )
             await session.commit()
 

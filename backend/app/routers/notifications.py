@@ -18,6 +18,13 @@ async def mark_read(notification_id: str, current_user: dict = Depends(get_curre
     return {"ok": True}
 
 
+@router.delete("/{notification_id}")
+async def delete_notification(notification_id: str, current_user: dict = Depends(get_current_user)):
+    """删除自己的通知（已读未读均可删）。"""
+    await NotificationService.delete_for_user(str(current_user.id), notification_id)
+    return {"ok": True}
+
+
 @router.post("/read-all")
 async def mark_all_read(current_user: dict = Depends(get_current_user)):
     await NotificationService.mark_all_read(str(current_user.id))

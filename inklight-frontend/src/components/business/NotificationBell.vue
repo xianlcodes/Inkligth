@@ -35,6 +35,11 @@
         >
           <div class="notif-item-title">
             <span class="dot" v-if="!n.is_read"></span>{{ n.title }}
+            <el-icon
+              class="notif-delete"
+              title="删除"
+              @click.stop="remove(n)"
+            ><Trash2 /></el-icon>
           </div>
           <div v-if="n.content" class="notif-item-content">{{ n.content }}</div>
           <div class="notif-item-time">{{ formatTime(n.created_at) }}</div>
@@ -46,9 +51,9 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { Bell } from 'lucide-vue-next'
+import { Bell, Trash2 } from 'lucide-vue-next'
 import {
-  getNotifications, markNotificationRead, markAllNotificationsRead,
+  getNotifications, markNotificationRead, markAllNotificationsRead, deleteNotification,
   type NotificationItem,
 } from '@/api/notifications'
 
@@ -77,6 +82,16 @@ async function read(n: NotificationItem) {
     await markNotificationRead(n.id)
     n.is_read = true
     unreadCount.value = Math.max(0, unreadCount.value - 1)
+  } catch {
+    // 忽略
+  }
+}
+
+async function remove(n: NotificationItem) {
+  try {
+    await deleteNotification(n.id)
+    items.value = items.value.filter(x => x.id !== n.id)
+    if (!n.is_read) unreadCount.value = Math.max(0, unreadCount.value - 1)
   } catch {
     // 忽略
   }
@@ -182,6 +197,19 @@ onUnmounted(() => {
   color: var(--text-secondary);
   margin-top: 4px;
   line-height: 1.5;
+}
+.notif-delete {
+  margin-left: auto;
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 0.15s;
+  flex-shrink: 0;
+}
+.notif-delete:hover {
+  color: var(--el-color-danger);
+}
+.notif-item:hover .notif-delete {
+  opacity: 1;
 }
 .notif-item-time {
   font-size: 11px;

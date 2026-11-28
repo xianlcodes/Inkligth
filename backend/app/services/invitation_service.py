@@ -113,19 +113,13 @@ class InvitationService:
                 await QuotaService.add_free(
                     invitation.inviter_id, reward, reason=f"邀请奖励({invitee_email})"
                 )
-            invitee_email_display = invitee_email or ""
+            # 受邀者的欢迎通知由注册流程统一发送（auth.send_welcome_notification），这里只通知邀请者
             await NotificationService.notify(
                 invitation.inviter_id,
                 "invite_success",
                 "邀请成功！翻译额度已到账",
-                f"好友 {invitee_email_display} 通过你的邀请注册研墨，"
+                f"好友 {invitee_email or ''} 通过你的邀请注册研墨，"
                 + (f"你的免费翻译额度 +{reward} 次。" if reward > 0 else ""),
-            )
-            await NotificationService.notify(
-                invitee_id,
-                "welcome",
-                "欢迎使用研墨",
-                "上传文献即可体验保留原排版的文献翻译，每月都有免费额度。",
             )
         except Exception:
             logger.warning("邀请奖励/通知发放失败（不影响注册）", exc_info=True)

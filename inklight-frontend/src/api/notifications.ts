@@ -25,3 +25,7 @@ export async function markNotificationRead(id: string) {
 export async function markAllNotificationsRead() {
   return apiClient.post('/notifications/read-all')
 }
+
+export async function deleteNotification(id: string) {
+  return apiClient.delete(`/notifications/${encodeURIComponent(id)}`)
+}

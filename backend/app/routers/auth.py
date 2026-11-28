@@ -105,6 +105,7 @@ async def register(
         await InvitationService.ensure_user_invite_code(db, user)
         if user_in.invite_code:
             await InvitationService.process_invitation(db, user_in.invite_code, user.id, user.email)
+        await send_welcome_notification(user.id)
     except IntegrityError:
         logger.warning("注册失败[邮箱已存在-并发]: email=%s ip=%s", user_in.email, ip)
         raise HTTPException(
@@ -184,6 +185,24 @@ async def logout(
 
 
 PASSWORD_PATTERN = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$")
+
+
+async def send_welcome_notification(user_id: str) -> None:
+    """新用户注册后的默认站内通知：欢迎 + 免费额度说明（失败不影响注册）。"""
+    try:
+        from app.services.notification_service import NotificationService
+        from app.services.platform_config_service import PlatformConfigService
+        monthly, _ = await PlatformConfigService.get_monthly_free_quota()
+        reward = await PlatformConfigService.get_invite_reward_quota()
+        await NotificationService.notify(
+            user_id,
+            "welcome",
+            "欢迎来到研墨 🎉",
+            f"每月 {monthly} 篇文献免费翻译额度已就绪：上传文献后点击「全文翻译」即可使用；"
+            f"额度用完后邀请好友注册，每邀 1 人再 +{reward} 篇。",
+        )
+    except Exception:
+        logging.getLogger(__name__).warning("欢迎通知发送失败（不影响注册）", exc_info=True)
 
 
 @router.post("/forgot-password")
