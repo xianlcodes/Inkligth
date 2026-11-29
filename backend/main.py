@@ -45,7 +45,7 @@ async def startup_event():
     try:
         from app.services.platform_config_service import PlatformConfigService
         await PlatformConfigService.ensure_seeded()
-        daily_limit, unlimited = await PlatformConfigService.get_free_translations()
+        daily_limit, unlimited = await PlatformConfigService.get_monthly_free_quota()
         logging.getLogger(__name__).info(
             "[Startup] 平台免费额度配置: 模式=%s 每日次数=%d",
             "不限量" if unlimited else "按日限额", daily_limit,
