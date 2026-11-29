@@ -1249,7 +1249,6 @@ async def download_ppt(
         path=output_path,
         media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
         filename=output_filename,
-        headers={"Content-Disposition": f'attachment; filename="{output_filename}"'},
     )
 
 

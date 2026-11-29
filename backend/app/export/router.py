@@ -206,9 +206,6 @@ async def download_export(
         path=record.file_path,
         filename=record.filename,
         media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": f'attachment; filename="{record.filename}"',
-        },
     )
 
 
