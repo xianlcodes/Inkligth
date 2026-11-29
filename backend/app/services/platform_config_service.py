@@ -264,7 +264,7 @@ class PlatformConfigService:
             or _BUILTIN_DEFAULTS["platform_ai_model"]
 
         # 篇数：-1 = 不限量（复用轻量解析，避免重复读取）
-        free_translations, unlimited = await PlatformConfigService.get_free_translations()
+        free_translations, unlimited = await PlatformConfigService.get_monthly_free_quota()
 
         return {
             "key": key,
