@@ -15,7 +15,15 @@ class RefreshTokenService:
 
     @staticmethod
     async def create_refresh_token(db: AsyncSession, user_id: str) -> str:
-        await RefreshTokenService._cleanup_user_tokens(db, user_id)
+        # 不清理该用户未过期的 refresh token：允许同一用户多标签页/多设备
+        # 并行会话（清空会导致其他会话在下一个续期周期被强制登出）。
+        # 仅回收该用户【已过期】的行，避免表无限增长。
+        await db.execute(
+            delete(RefreshToken).where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.expires_at <= datetime.now(timezone.utc),
+            )
+        )
 
         token_value = generate_refresh_token()
         expires_at = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)

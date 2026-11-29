@@ -170,12 +170,16 @@ apiClient.interceptors.response.use(
 
       originalRequest.headers.Authorization = `Bearer ${access_token}`
       return apiClient(originalRequest)
-    } catch (refreshError) {
+    } catch (refreshError: any) {
       _pendingRequests.forEach(({ reject }) => reject(refreshError))
       _pendingRequests = []
 
-      clearAuth()
-      redirectToLogin()
+      // 只有 refresh token 本身失效（后端 401）才强制登出；
+      // 网络抖动/后端重启窗口（5xx、断连）保留登录态，恢复后自动续期成功
+      if (refreshError?.response?.status === 401) {
+        clearAuth()
+        redirectToLogin()
+      }
       return Promise.reject(refreshError)
     } finally {
       _isRefreshing = false

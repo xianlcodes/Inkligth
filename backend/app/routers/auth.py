@@ -162,14 +162,17 @@ async def refresh_access_token(
             detail="Invalid or expired refresh token",
         )
 
-    await RefreshTokenService.delete_refresh_token(db, data.refresh_token)
-
+    # ⚠️ 只换发 access token，不轮换、不删除旧 refresh token。
+    # 旧实现每次续期会调用 create_refresh_token → _cleanup_user_tokens，
+    # 把该用户【全部】refresh token 清空——多标签页/多设备的 access token
+    # （60 分钟）几乎同时过期、各自并发续期时，先到者清空其余会话的 token，
+    # 其余会话续期 401 → 被强制登出（翻译进行中被踢，2026-11-29 事故）。
+    # 改为沿用原 refresh token 直到自身 7 天有效期结束，任意会话可独立续期。
     new_access_token = create_access_token(subject=rt.user_id)
-    new_refresh_token = await RefreshTokenService.create_refresh_token(db, rt.user_id)
     logger.info(f"Token refreshed for user {rt.user_id}")
     return {
         "access_token": new_access_token,
-        "refresh_token": new_refresh_token,
+        "refresh_token": data.refresh_token,
         "token_type": "bearer",
     }
 
