@@ -35,6 +35,13 @@ function isDuplicate(key: string): boolean {
   return last !== undefined && now - last < DEDUP_WINDOW_MS
 }
 
+// 浏览器环境自身的无害噪音：上报会淹没真实故障，直接丢弃
+const NOISE_PATTERNS: RegExp[] = [
+  /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/i,
+  /^Script error\.?$/i,            // 跨域脚本无详情（常见于浏览器插件）
+  /^Request failed with status code 401$/i, // 登录失效/密码错误属正常业务流
+]
+
 export function reportClientError(input: ClientErrorInput): void {
   try {
     const message = String(input.message || '')
@@ -42,6 +49,7 @@ export function reportClientError(input: ClientErrorInput): void {
       .trim()
       .slice(0, 480)
     if (!message || isDuplicate(message)) return
+    if (NOISE_PATTERNS.some((re) => re.test(message))) return
 
     const stack = String(input.stack || '')
       .slice(0, 3900)

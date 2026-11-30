@@ -132,12 +132,15 @@ async def list_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     search: str = Query(""),
+    segment: str = Query("", description="受众筛选：never_logged_in/inactive_30_60/logged_no_upload/no_upload/no_api_key/has_api_key"),
     db: AsyncSession = Depends(get_db),
     tencent_db: AsyncSession = Depends(get_tencent_db),
     current_user: User = Depends(get_current_user),
 ):
     _check_admin(current_user)
-    total, items = await AdminService.list_users(db, tencent_db=tencent_db, skip=skip, limit=limit, search=search)
+    total, items = await AdminService.list_users(
+        db, tencent_db=tencent_db, skip=skip, limit=limit, search=search, segment=segment,
+    )
     return UserListResponse(
         total=total,
         items=[UserListItem(**item) for item in items],
@@ -445,7 +448,7 @@ async def send_recall_emails_manually(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择至少一位用户")
 
     import asyncio
-    from app.services.email_service import _send_email
+    from app.services.email_service import _send_email as _sync_send
 
     subject, html, text = await render_recall_email(payload.recall_type)
     sent, failed, errors = 0, 0, []

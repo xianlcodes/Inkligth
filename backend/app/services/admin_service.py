@@ -142,44 +142,78 @@ class AdminService:
     # User management
     # ------------------------------------------------------------------
     @staticmethod
-    async def list_users(db: AsyncSession, skip: int = 0, limit: int = 50, search: str = "", tencent_db: AsyncSession = None) -> tuple[int, list]:
-        """List users with literature count. db=Alibaba for User, tencent_db=Tencent for Literature count."""
+    async def list_users(
+        db: AsyncSession, skip: int = 0, limit: int = 50, search: str = "",
+        tencent_db: AsyncSession = None, segment: str = "",
+    ) -> tuple[int, list]:
+        """List users with literature count. db=Alibaba for User, tencent_db=Tencent for Literature count.
+
+        segment（召回邮件/站内通知的受众筛选）：
+        - never_logged_in   从未登录
+        - inactive_30_60    最近一次登录在 30~60 天前
+        - logged_no_upload  登录过但从未上传文献
+        - no_upload         从未上传文献（含从未登录）
+        - no_api_key        未配置自有 AI Key
+        - has_api_key       已配置自有 AI Key
+        空字符串 = 全部用户。
+        """
         if tencent_db is None:
             tencent_db = db
 
-        # Query lit counts from TencentDB separately (cross-database)
+        # 文献数（腾讯库，跨库）
         lit_count_q = select(Literature.user_id, func.count(Literature.id).label("lit_count")).group_by(Literature.user_id)
         lit_count_res = await tencent_db.execute(lit_count_q)
         lit_counts = {row.user_id: row.lit_count for row in lit_count_res.all()}
 
-        # Query users from AlibabaDB
-        count_q = select(func.count(User.id))
+        # 自有 AI Key 的用户（用户库）
+        engine_user_ids = set(
+            (await db.execute(select(AIEngine.user_id).distinct())).scalars().all()
+        )
 
-        if search:
-            filter_clause = User.email.ilike(f"%{search}%")
-            count_q = count_q.where(filter_clause)
+        # 每个用户已收到过的召回邮件类型（手发弹窗里标记“已收过”，总数很小）
+        from app.models.recall_email_log import RecallEmailLog
+        sent_map: dict[str, set[str]] = {}
+        for uid, rtype in (await db.execute(
+            select(RecallEmailLog.user_id, RecallEmailLog.recall_type)
+        )).all():
+            sent_map.setdefault(uid, set()).add(rtype)
 
-        total_res = await db.execute(count_q)
-        total = total_res.scalar() or 0
-
-        # Get matching user IDs first
-        ids_q = select(User.id).order_by(User.created_at.desc())
-        if search:
-            ids_q = ids_q.where(User.email.ilike(f"%{search}%"))
-        ids_q = ids_q.offset(skip).limit(limit)
-        ids_res = await db.execute(ids_q)
-        user_ids = [row[0] for row in ids_res.all()]
-
-        if not user_ids:
-            return total, []
-
-        user_q = select(
+        # 用户规模有限（数百级），一次性加载后在内存中完成受众筛选与分页
+        base_q = select(
             User.id, User.email, User.username, User.is_admin,
             User.created_at, User.updated_at, User.last_login_at,
-        ).where(User.id.in_(user_ids)).order_by(User.created_at.desc())
-        user_res = await db.execute(user_q)
+        )
+        if search:
+            base_q = base_q.where(User.email.ilike(f"%{search}%"))
+        base_q = base_q.order_by(User.created_at.desc())
+        rows = (await db.execute(base_q)).all()
+
+        now = datetime.utcnow()
+
+        def _in_segment(row) -> bool:
+            if segment == "never_logged_in":
+                return row.last_login_at is None
+            if segment == "inactive_30_60":
+                if not row.last_login_at:
+                    return False
+                days = (now - row.last_login_at).days
+                return 30 <= days <= 60
+            if segment == "logged_no_upload":
+                return row.last_login_at is not None and lit_counts.get(row.id, 0) == 0
+            if segment == "no_upload":
+                return lit_counts.get(row.id, 0) == 0
+            if segment == "no_api_key":
+                return row.id not in engine_user_ids
+            if segment == "has_api_key":
+                return row.id in engine_user_ids
+            return True
+
+        filtered = [row for row in rows if _in_segment(row)]
+        total = len(filtered)
+        page_rows = filtered[skip:skip + limit]
+
         items = []
-        for row in user_res.all():
+        for row in page_rows:
             items.append({
                 "id": row.id,
                 "email": row.email,
@@ -189,6 +223,7 @@ class AdminService:
                 "last_login_at": row.last_login_at,
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
+                "recall_sent_types": sorted(sent_map.get(row.id, set())),
             })
         return total, items
 

@@ -111,7 +111,7 @@ async def translate_text_protected(
     t_req_start = time.perf_counter()
     try:
         t_client_start = time.perf_counter()
-        ai_client, model = await get_cached_user_ai_client_and_model(db, str(current_user.id))
+        ai_client, model = await get_cached_user_ai_client_and_model(None, str(current_user.id))
         t_client_ms = (time.perf_counter() - t_client_start) * 1000
 
         if not await has_user_ai_engine(str(current_user.id)):
@@ -192,7 +192,7 @@ async def translate_text_stream(
 
             t_client_start = time.perf_counter()
             try:
-                ai_client, model = await get_cached_user_ai_client_and_model(db, str(current_user.id))
+                ai_client, model = await get_cached_user_ai_client_and_model(None, str(current_user.id))
             except Exception as e:
                 logger.error("Failed to get AI client for user %s: %s", current_user.id, e)
                 yield f"data: [ERROR] {beautify_translation_error(str(e))}\n\n"

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import select, delete, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -44,7 +45,18 @@ class TranslationService:
             paragraph_count=paragraph_count,
         )
         db.add(translation)
-        await db.flush()
+        try:
+            await db.flush()
+        except IntegrityError as e:
+            # 历史记录表写入失败不应让整个翻译任务失败：
+            # 译文主体已写入 literatures.translated_text，用户可正常使用。
+            # 典型场景：translations.user_id 上残留的跨库外键约束（users 在另一个库）。
+            await db.rollback()
+            logger.warning(
+                "翻译历史记录写入失败（不影响译文使用）: literature=%s user=%s err=%s",
+                literature_id, user_id, str(e)[:200],
+            )
+            return None
         logger.info(
             "Translation saved: literature=%s hash=%s paragraphs=%s",
             literature_id, content_hash[:8], paragraph_count,

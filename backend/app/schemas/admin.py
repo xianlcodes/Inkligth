@@ -40,6 +40,8 @@ class UserListItem(BaseModel):
     last_login_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
+    # 已收到过的召回邮件类型（no_upload_3d / inactive_30d），手发时提示“已收过”
+    recall_sent_types: list[str] = []
 
 
 class UserListResponse(BaseModel):

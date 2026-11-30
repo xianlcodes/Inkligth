@@ -158,8 +158,8 @@
         <div class="recall-manual-row flex items-center gap-3">
           <span class="text-sm font-semibold">手动发送：</span>
           <el-radio-group v-model="sendType" size="small">
-            <el-radio-button value="no_upload_3d">给「未使用」的用户</el-radio-button>
-            <el-radio-button value="inactive_30d">给「长期未登录」的用户</el-radio-button>
+            <el-radio-button value="no_upload_3d">邮件类型：未上传提醒</el-radio-button>
+            <el-radio-button value="inactive_30d">邮件类型：长期未登录</el-radio-button>
           </el-radio-group>
           <el-button size="small" type="primary" plain @click="openSendDialog">选择用户并发送</el-button>
           <span class="text-xs text-slate-500">不勾选自动开关也能用；使用的正文见下方「邮件内容」</span>
@@ -414,7 +414,7 @@
     </el-dialog>
 
     <!-- 召回邮件：选择用户并发送 -->
-    <el-dialog v-model="sendDialogVisible" title="发送召回邮件" width="680px">
+    <el-dialog v-model="sendDialogVisible" title="发送召回邮件" width="720px">
       <el-alert
         type="warning"
         :closable="false"
@@ -422,12 +422,25 @@
         class="mb-3"
       >
         <template #title>
-          将把「{{ sendType === 'no_upload_3d' ? '未上传提醒' : '长期未登录' }}」邮件发送给勾选的用户（每用户此类型最多发过一次，已收过的不会重复发送）。
+          将把「{{ sendType === 'no_upload_3d' ? '未上传提醒' : '长期未登录' }}」邮件发送给勾选的用户。
+          手动发送不受「每人限收一封」限制——表格中标记「已收过」的用户会再次收到。
         </template>
       </el-alert>
-      <el-input v-model="userSearch" placeholder="搜索邮箱/用户名..." clearable size="small" class="mb-2" @input="loadSendUsers">
-        <template #prefix><el-icon><Search /></el-icon></template>
-      </el-input>
+      <div class="flex items-center gap-2 mb-2">
+        <el-select v-model="sendSegment" size="small" placeholder="受众筛选" style="width: 210px" @change="onSegmentChange">
+          <el-option label="全部分类" value="" />
+          <el-option label="从未上传文献（未使用）" value="no_upload" />
+          <el-option label="登录过但未上传文献" value="logged_no_upload" />
+          <el-option label="从未登录过" value="never_logged_in" />
+          <el-option label="30~60 天未登录" value="inactive_30_60" />
+          <el-option label="未配置自己的 API Key" value="no_api_key" />
+          <el-option label="已配置自己的 API Key" value="has_api_key" />
+        </el-select>
+        <el-input v-model="userSearch" placeholder="搜索邮箱..." clearable size="small" class="flex-1" @input="loadSendUsers">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <span class="text-xs text-slate-500 whitespace-nowrap">符合条件 {{ sendUserTotal }} 人</span>
+      </div>
       <el-table
         ref="sendUserTableRef"
         :data="sendUserRows"
@@ -438,10 +451,21 @@
         @selection-change="onSendSelectionChange"
       >
         <el-table-column type="selection" width="42" reserve-selection />
-        <el-table-column prop="email" label="邮箱" min-width="180" />
-        <el-table-column prop="username" label="用户名" width="140" />
-        <el-table-column prop="last_login_at" label="最近登录" width="150">
-          <template #default="{ row }">{{ row.last_login_at ? formatDate(row.last_login_at) : '从未登录' }}</template>
+        <el-table-column prop="email" label="邮箱" min-width="130" show-overflow-tooltip />
+        <el-table-column prop="username" label="用户名" width="96" show-overflow-tooltip />
+        <el-table-column prop="literature_count" label="文献" width="78" align="center" class-name="nowrap-cell" />
+        <el-table-column prop="last_login_at" label="最近登录" width="140" class-name="nowrap-cell">
+          <template #default="{ row }">
+            <span :title="row.last_login_at ? formatDate(row.last_login_at) : '从未登录'">
+              {{ row.last_login_at ? formatDate(row.last_login_at).slice(0, 10) : '从未登录' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="邮件状态" width="104" align="center" class-name="nowrap-cell">
+          <template #default="{ row }">
+            <el-tag v-if="row.recall_sent_types?.includes(sendType)" size="small" type="info">已收过</el-tag>
+            <span v-else class="text-xs text-slate-400">未发送</span>
+          </template>
         </el-table-column>
       </el-table>
       <el-pagination
@@ -543,6 +567,8 @@ const sendUserRows = ref<AdminUser[]>([])
 const sendUserTotal = ref(0)
 const sendUserPage = ref(1)
 const sendUserSearch = ref('')
+/** 受众筛选（对应后端 list_users 的 segment 参数） */
+const sendSegment = ref('')
 const sendSelection = ref<AdminUser[]>([])
 const sendUsersLoading = ref(false)
 const sendingRecall = ref(false)
@@ -832,10 +858,18 @@ function resetRecallTemplate(type: 'no_upload_3d' | 'inactive_30d') {
 }
 
 // ── 手动发送 ──
+function onSegmentChange() {
+  // 受众与模板自动对齐：30~60 天未登录用「长期未登录」模板，其余用「未上传提醒」
+  sendType.value = sendSegment.value === 'inactive_30_60' ? 'inactive_30d' : 'no_upload_3d'
+  sendUserPage.value = 1
+  loadSendUsers()
+}
+
 function openSendDialog() {
   sendType.value = 'no_upload_3d'
   sendSelection.value = []
   sendUserSearch.value = ''
+  sendSegment.value = ''
   sendUserPage.value = 1
   sendDialogVisible.value = true
   loadSendUsers()
@@ -848,6 +882,7 @@ async function loadSendUsers() {
       skip: (sendUserPage.value - 1) * 20,
       limit: 20,
       search: sendUserSearch.value || undefined,
+      segment: sendSegment.value || undefined,
     })
     sendUserRows.value = resp.data.items
     sendUserTotal.value = resp.data.total
@@ -1113,5 +1148,8 @@ onMounted(async () => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+:deep(.nowrap-cell .cell) {
+  white-space: nowrap;
 }
 </style>

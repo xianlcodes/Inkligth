@@ -30,6 +30,7 @@ export interface AdminUser {
   last_login_at: string | null
   created_at: string
   updated_at: string
+  recall_sent_types?: string[]
 }
 
 export interface AdminUserListResponse {
@@ -129,7 +130,7 @@ export function getStatsTimeseries(period: string) {
   return apiClient.get<TimeSeriesStats>('/admin/stats/timeseries', { params: { period } })
 }
 
-export function getAdminUsers(params?: { skip?: number; limit?: number; search?: string }) {
+export function getAdminUsers(params?: { skip?: number; limit?: number; search?: string; segment?: string }) {
   return apiClient.get<AdminUserListResponse>('/admin/users', { params })
 }
 
