@@ -55,6 +55,22 @@ async def startup_event():
             "平台免费额度配置种子/解析失败（不影响启动）", exc_info=True
         )
 
+    # 清理 translations 表上残留的跨库外键（translations 在腾讯库、users 在用户库，
+    # 早期建表遗留的 translations_user_id_fkey 会让历史记录写入失败；幂等）
+    try:
+        from sqlalchemy import text as _sql_text
+        from app.db.database import tencent_engine
+        async with tencent_engine.begin() as _conn:
+            await _conn.execute(_sql_text(
+                "ALTER TABLE translations "
+                "DROP CONSTRAINT IF EXISTS translations_user_id_fkey"
+            ))
+        logging.getLogger(__name__).info("[Startup] translations 跨库外键检查完成")
+    except Exception as _e:
+        logging.getLogger(__name__).info(
+            "[Startup] translations 外键清理跳过（表不存在或无权限，可忽略）: %s", _e
+        )
+
     try:
         from app.services.layout_analysis_service import layout_analysis_service
         _logger = logging.getLogger(__name__)

@@ -50,6 +50,25 @@ def _check_admin(current_user: User):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅管理员可执行此操作")
 
 
+def _day_range(value_from: str | None, value_to: str | None):
+    """把前端传入的 YYYY-MM-DD（北京时间日界）转成 UTC naive 的 [起, 止] 时间区间。"""
+    from datetime import date as _date, datetime as _dt, time as _time
+    from app.utils.timezone import bjt_to_utc
+
+    def _parse(v):
+        if not v:
+            return None
+        try:
+            return _date.fromisoformat(str(v)[:10])
+        except ValueError:
+            return None
+
+    d_from, d_to = _parse(value_from), _parse(value_to)
+    start = bjt_to_utc(_dt.combine(d_from, _time.min)) if d_from else None
+    end = bjt_to_utc(_dt.combine(d_to, _time.max)) if d_to else None
+    return start, end
+
+
 # ---------------------------------------------------------------------------
 # 站内通知群发（铃铛收件箱）：全站 / 指定邮箱 / 按类型筛选
 # ---------------------------------------------------------------------------
@@ -133,13 +152,24 @@ async def list_users(
     limit: int = Query(50, ge=1, le=200),
     search: str = Query(""),
     segment: str = Query("", description="受众筛选：never_logged_in/inactive_30_60/logged_no_upload/no_upload/no_api_key/has_api_key"),
+    min_lits: int | None = Query(None, description="最少文献数"),
+    max_lits: int | None = Query(None, description="最多文献数"),
+    created_from: str | None = Query(None, description="注册起始日 YYYY-MM-DD"),
+    created_to: str | None = Query(None, description="注册截止日 YYYY-MM-DD"),
+    login_from: str | None = Query(None, description="最后登录起始日 YYYY-MM-DD"),
+    login_to: str | None = Query(None, description="最后登录截止日 YYYY-MM-DD"),
     db: AsyncSession = Depends(get_db),
     tencent_db: AsyncSession = Depends(get_tencent_db),
     current_user: User = Depends(get_current_user),
 ):
     _check_admin(current_user)
+    c_from, c_to = _day_range(created_from, created_to)
+    l_from, l_to = _day_range(login_from, login_to)
     total, items = await AdminService.list_users(
         db, tencent_db=tencent_db, skip=skip, limit=limit, search=search, segment=segment,
+        min_lits=min_lits, max_lits=max_lits,
+        created_from=c_from, created_to=c_to,
+        login_from=l_from, login_to=l_to,
     )
     return UserListResponse(
         total=total,
@@ -427,7 +457,78 @@ async def delete_system_log_file(
 
 class RecallSendRequest(BaseModel):
     recall_type: str
-    user_ids: list[str]
+    user_ids: list[str] = []
+    # user_ids 为空时，按以下筛选条件解析收件人（与列表页筛选口径一致）
+    segment: str | None = None
+    search: str | None = None
+    min_lits: int | None = None
+    max_lits: int | None = None
+    created_from: str | None = None
+    created_to: str | None = None
+    login_from: str | None = None
+    login_to: str | None = None
+
+
+async def _send_recall_batch(
+    recall_type: str,
+    recipients: list[tuple[str, str]],
+    admin_email: str,
+) -> None:
+    """后台批量发送召回邮件：并发 6、单封 30s 超时，结果写日志与防重记录。
+
+    放在后台执行，避免管理员在页面上长时间等待、乃至被网关 60s 超时打断。
+    """
+    import asyncio
+
+    from app.db.database import AlibabaSessionLocal
+    from app.services.email_service import _send_email
+    from app.tasks.recall_email import render_recall_email
+
+    try:
+        subject, html, text = await render_recall_email(recall_type)
+    except Exception:
+        logger.error("召回邮件模板渲染失败 type=%s", recall_type, exc_info=True)
+        return
+
+    sem = asyncio.Semaphore(6)
+    results: list[tuple[str, str, bool, str]] = []
+
+    async def send_one(uid: str, email: str) -> None:
+        async with sem:
+            try:
+                ok, msg = await asyncio.wait_for(
+                    asyncio.to_thread(_send_email, email, subject, html, text),
+                    timeout=30,
+                )
+            except Exception as e:
+                ok, msg = False, str(e)[:80]
+            results.append((uid, email, ok, msg))
+
+    await asyncio.gather(*(send_one(uid, email) for uid, email in recipients))
+
+    sent = sum(1 for _, _, ok, _ in results if ok)
+    failed = len(results) - sent
+    errors = [f"{email}: {msg[:80]}" for _, email, ok, msg in results if not ok]
+
+    try:
+        async with AlibabaSessionLocal() as db:
+            for uid, _email, ok, _msg in results:
+                if ok:
+                    db.add(RecallEmailLog(user_id=uid, recall_type=recall_type))
+            await AdminService.create_log(
+                db, user_id="system", user_email=admin_email,
+                action="send_recall_email", resource="recall_email", resource_id=recall_type,
+                detail=f"后台批量发送召回邮件 type={recall_type} 目标={len(recipients)} 成功={sent} 失败={failed}",
+                ip_address=None,
+            )
+            await db.commit()
+    except Exception:
+        logger.error("召回邮件发送结果落库失败", exc_info=True)
+
+    logger.info("召回邮件批量发送完成: type=%s 目标=%d 成功=%d 失败=%d",
+                recall_type, len(recipients), sent, failed)
+    if errors:
+        logger.warning("召回邮件失败明细: %s", "; ".join(errors[:20]))
 
 
 @router.post("/recall-emails/send")
@@ -437,50 +538,50 @@ async def send_recall_emails_manually(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """管理员手动向指定用户发送召回邮件（不受每日自动开关限制，仍防重）。"""
+    """管理员手动向指定用户发送召回邮件（立即返回，后台并发发送）。
+
+    逐封发送可能持续数十秒到数分钟，同步等待会被网关超时打断，
+    因此这里只做校验与收件人解析，然后转入后台任务。
+    """
     _check_admin(current_user)
-    from app.tasks.recall_email import RECALL_TYPES, render_recall_email
+    from app.tasks.recall_email import RECALL_TYPES
+    from app.utils.background import spawn_background
 
     if payload.recall_type not in RECALL_TYPES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="未知的召回类型")
-    user_ids = list(dict.fromkeys(uid for uid in payload.user_ids if uid))[:200]
+
+    user_ids = list(dict.fromkeys(uid for uid in payload.user_ids if uid))
     if not user_ids:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择至少一位用户")
-
-    import asyncio
-    from app.services.email_service import _send_email as _sync_send
-
-    subject, html, text = await render_recall_email(payload.recall_type)
-    sent, failed, errors = 0, 0, []
-    try:
-        for uid in user_ids:
-            try:
-                user = await UserService.get_user_by_id(db, uid)
-                if not user or not getattr(user, "email", None):
-                    failed += 1
-                    errors.append(f"{uid}: 无邮箱或用户不存在")
-                    continue
-                ok, msg = await asyncio.to_thread(_sync_send, user.email, subject, html, text)
-                if ok:
-                    db.add(RecallEmailLog(user_id=str(user.id), recall_type=payload.recall_type))
-                    await db.commit()
-                    sent += 1
-                else:
-                    failed += 1
-                    errors.append(f"{user.email}: {msg[:80]}")
-            except Exception as e:
-                failed += 1
-                errors.append(f"{uid}: {str(e)[:80]}")
-
-        await AdminService.create_log(
-            db, user_id=str(current_user.id), user_email=current_user.email,
-            action="send_recall_email", resource="recall_email", resource_id=payload.recall_type,
-            detail=f"手动发送召回邮件 type={payload.recall_type} sent={sent} failed={failed}",
-            ip_address=request.client.host if request.client else None,
+        # 未指定具体用户 → 按筛选条件解析（支持“发送给全部筛选结果”）
+        c_from, c_to = _day_range(payload.created_from, payload.created_to)
+        l_from, l_to = _day_range(payload.login_from, payload.login_to)
+        total, rows = await AdminService.list_users(
+            db, tencent_db=tencent_db, skip=0, limit=100000,
+            search=(payload.search or "").strip(), segment=(payload.segment or ""),
+            min_lits=payload.min_lits, max_lits=payload.max_lits,
+            created_from=c_from, created_to=c_to,
+            login_from=l_from, login_to=l_to,
         )
-        await db.commit()
-    except Exception as e:
-        logger.error("Manual recall send failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"发送失败: {str(e)[:150]}")
+        user_ids = [r["id"] for r in rows]
+    user_ids = user_ids[:500]
+    if not user_ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="没有匹配的用户，请调整筛选条件")
 
-    return {"sent": sent, "failed": failed, "total": len(user_ids), "errors": errors[:10]}
+    recipients: list[tuple[str, str]] = []
+    missing = 0
+    for uid in user_ids:
+        user = await UserService.get_user_by_id(db, uid)
+        if not user or not getattr(user, "email", None):
+            missing += 1
+            continue
+        recipients.append((str(user.id), user.email))
+    if not recipients:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="所选用户均无有效邮箱")
+
+    spawn_background(
+        _send_recall_batch(payload.recall_type, recipients, current_user.email),
+        name="recall_email_batch",
+    )
+    logger.info("召回邮件后台任务已启动: by=%s type=%s 目标=%d 无邮箱=%d",
+                current_user.email, payload.recall_type, len(recipients), missing)
+    return {"queued": len(recipients), "skipped": missing, "total": len(user_ids)}

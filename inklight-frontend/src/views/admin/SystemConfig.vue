@@ -414,7 +414,7 @@
     </el-dialog>
 
     <!-- 召回邮件：选择用户并发送 -->
-    <el-dialog v-model="sendDialogVisible" title="发送召回邮件" width="720px">
+    <el-dialog v-model="sendDialogVisible" title="发送召回邮件" width="880px">
       <el-alert
         type="warning"
         :closable="false"
@@ -426,8 +426,9 @@
           手动发送不受「每人限收一封」限制——表格中标记「已收过」的用户会再次收到。
         </template>
       </el-alert>
-      <div class="flex items-center gap-2 mb-2">
-        <el-select v-model="sendSegment" size="small" placeholder="受众筛选" style="width: 210px" @change="onSegmentChange">
+      <!-- 筛选条件：受众 + 文献数 + 注册时间 + 最后登录 -->
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        <el-select v-model="sendSegment" size="small" placeholder="受众分类" style="width: 190px" @change="onSegmentChange">
           <el-option label="全部分类" value="" />
           <el-option label="从未上传文献（未使用）" value="no_upload" />
           <el-option label="登录过但未上传文献" value="logged_no_upload" />
@@ -436,10 +437,29 @@
           <el-option label="未配置自己的 API Key" value="no_api_key" />
           <el-option label="已配置自己的 API Key" value="has_api_key" />
         </el-select>
-        <el-input v-model="userSearch" placeholder="搜索邮箱..." clearable size="small" class="flex-1" @input="loadSendUsers">
+        <el-input v-model="userSearch" placeholder="搜索邮箱..." clearable size="small" style="width: 180px" @input="loadSendUsers">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <span class="text-xs text-slate-500 whitespace-nowrap">符合条件 {{ sendUserTotal }} 人</span>
+        <div class="flex items-center gap-1 text-xs text-slate-500">
+          文献数
+          <el-input-number v-model="sendMinLits" size="small" :min="0" :max="9999" :controls="false"
+                           placeholder="最少" style="width: 62px" @change="loadSendUsers" />
+          ~
+          <el-input-number v-model="sendMaxLits" size="small" :min="0" :max="9999" :controls="false"
+                           placeholder="最多" style="width: 62px" @change="loadSendUsers" />
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        <span class="text-xs text-slate-500 whitespace-nowrap">注册时间</span>
+        <el-date-picker v-model="sendCreatedRange" type="daterange" size="small" value-format="YYYY-MM-DD"
+                        start-placeholder="开始" end-placeholder="结束" style="width: 240px" unlink-panels
+                        @change="loadSendUsers" />
+        <span class="text-xs text-slate-500 whitespace-nowrap">最后登录</span>
+        <el-date-picker v-model="sendLoginRange" type="daterange" size="small" value-format="YYYY-MM-DD"
+                        start-placeholder="开始" end-placeholder="结束" style="width: 240px" unlink-panels
+                        @change="loadSendUsers" />
+        <el-button size="small" text type="primary" @click="resetSendFilters">重置筛选</el-button>
+        <span class="text-xs text-slate-500 whitespace-nowrap ml-auto">符合条件 <strong>{{ sendUserTotal }}</strong> 人</span>
       </div>
       <el-table
         ref="sendUserTableRef"
@@ -477,16 +497,21 @@
         class="mt-2 justify-end"
         @current-change="loadSendUsers"
       />
-      <div class="text-xs text-slate-500 mt-2">已勾选 {{ sendSelection.length }} 人</div>
+      <div class="flex items-center justify-between mt-2">
+        <span class="text-xs text-slate-500">已勾选 {{ sendSelection.length }} 人</span>
+        <el-checkbox v-model="sendAllFiltered" size="small">
+          发送给全部筛选结果（{{ sendUserTotal }} 人，无需逐个勾选）
+        </el-checkbox>
+      </div>
       <template #footer>
         <el-button @click="sendDialogVisible = false">取消</el-button>
         <el-button
           type="primary"
           :loading="sendingRecall"
-          :disabled="sendSelection.length === 0"
+          :disabled="!sendAllFiltered && sendSelection.length === 0"
           @click="confirmSendRecall"
         >
-          发送给选中的 {{ sendSelection.length }} 人
+          {{ sendAllFiltered ? `发送给全部 ${sendUserTotal} 人` : `发送给选中的 ${sendSelection.length} 人` }}
         </el-button>
       </template>
     </el-dialog>
@@ -569,6 +594,13 @@ const sendUserPage = ref(1)
 const sendUserSearch = ref('')
 /** 受众筛选（对应后端 list_users 的 segment 参数） */
 const sendSegment = ref('')
+// 通用筛选：文献数区间 / 注册时间区间 / 最后登录区间（YYYY-MM-DD）
+const sendMinLits = ref<number | undefined>(undefined)
+const sendMaxLits = ref<number | undefined>(undefined)
+const sendCreatedRange = ref<[string, string] | null>(null)
+const sendLoginRange = ref<[string, string] | null>(null)
+/** 勾选后直接发送给全部筛选结果，无需逐行勾选 */
+const sendAllFiltered = ref(false)
 const sendSelection = ref<AdminUser[]>([])
 const sendUsersLoading = ref(false)
 const sendingRecall = ref(false)
@@ -858,6 +890,18 @@ function resetRecallTemplate(type: 'no_upload_3d' | 'inactive_30d') {
 }
 
 // ── 手动发送 ──
+function resetSendFilters() {
+  sendSegment.value = ''
+  sendUserSearch.value = ''
+  sendMinLits.value = undefined
+  sendMaxLits.value = undefined
+  sendCreatedRange.value = null
+  sendLoginRange.value = null
+  sendAllFiltered.value = false
+  sendUserPage.value = 1
+  loadSendUsers()
+}
+
 function onSegmentChange() {
   // 受众与模板自动对齐：30~60 天未登录用「长期未登录」模板，其余用「未上传提醒」
   sendType.value = sendSegment.value === 'inactive_30_60' ? 'inactive_30d' : 'no_upload_3d'
@@ -870,6 +914,11 @@ function openSendDialog() {
   sendSelection.value = []
   sendUserSearch.value = ''
   sendSegment.value = ''
+  sendMinLits.value = undefined
+  sendMaxLits.value = undefined
+  sendCreatedRange.value = null
+  sendLoginRange.value = null
+  sendAllFiltered.value = false
   sendUserPage.value = 1
   sendDialogVisible.value = true
   loadSendUsers()
@@ -883,6 +932,12 @@ async function loadSendUsers() {
       limit: 20,
       search: sendUserSearch.value || undefined,
       segment: sendSegment.value || undefined,
+      min_lits: sendMinLits.value ?? undefined,
+      max_lits: sendMaxLits.value ?? undefined,
+      created_from: sendCreatedRange.value?.[0] || undefined,
+      created_to: sendCreatedRange.value?.[1] || undefined,
+      login_from: sendLoginRange.value?.[0] || undefined,
+      login_to: sendLoginRange.value?.[1] || undefined,
     })
     sendUserRows.value = resp.data.items
     sendUserTotal.value = resp.data.total
@@ -900,15 +955,38 @@ function onSendSelectionChange(rows: AdminUser[]) {
 
 async function confirmSendRecall() {
   const userIds = sendSelection.value.map((u) => u.id)
+  if (sendAllFiltered.value) {
+    const ok = await ElMessageBox.confirm(
+      `将向当前筛选条件下的全部 ${sendUserTotal.value} 位用户发送「${sendType.value === 'no_upload_3d' ? '未上传提醒' : '长期未登录'}」邮件，确认？`,
+      '确认发送', { confirmButtonText: '发送', cancelButtonText: '取消', type: 'warning' },
+    ).catch(() => false)
+    if (!ok) return
+  } else if (userIds.length === 0) {
+    ElMessage.warning('请先勾选用户，或勾选「发送给全部筛选结果」')
+    return
+  }
   sendingRecall.value = true
   try {
-    const resp = await sendRecallEmails({ recall_type: sendType.value, user_ids: userIds })
-    const { sent, failed } = resp.data
-    if (failed === 0) {
-      ElMessage.success(`已发送 ${sent} 封召回邮件`)
-    } else {
-      ElMessage.warning(`发送完成：成功 ${sent} 封，失败 ${failed} 封（详情见日志）`)
-    }
+    const payload = sendAllFiltered.value
+      ? {
+          recall_type: sendType.value,
+          user_ids: [] as string[],
+          segment: sendSegment.value || undefined,
+          search: sendUserSearch.value || undefined,
+          min_lits: sendMinLits.value ?? undefined,
+          max_lits: sendMaxLits.value ?? undefined,
+          created_from: sendCreatedRange.value?.[0] || undefined,
+          created_to: sendCreatedRange.value?.[1] || undefined,
+          login_from: sendLoginRange.value?.[0] || undefined,
+          login_to: sendLoginRange.value?.[1] || undefined,
+        }
+      : { recall_type: sendType.value, user_ids: userIds }
+    const resp = await sendRecallEmails(payload)
+    const { queued, skipped } = resp.data as { queued: number; skipped?: number }
+    ElMessage.success({
+      message: `已开始后台发送 ${queued} 封召回邮件${skipped ? `（${skipped} 人无邮箱已跳过）` : ''}，完成情况见「操作日志」`,
+      duration: 6000,
+    })
     sendDialogVisible.value = false
     sendUserTableRef.value?.clearSelection?.()
     sendSelection.value = []

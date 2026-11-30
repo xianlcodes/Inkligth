@@ -130,7 +130,12 @@ export function getStatsTimeseries(period: string) {
   return apiClient.get<TimeSeriesStats>('/admin/stats/timeseries', { params: { period } })
 }
 
-export function getAdminUsers(params?: { skip?: number; limit?: number; search?: string; segment?: string }) {
+export function getAdminUsers(params?: {
+  skip?: number; limit?: number; search?: string; segment?: string
+  min_lits?: number; max_lits?: number
+  created_from?: string; created_to?: string
+  login_from?: string; login_to?: string
+}) {
   return apiClient.get<AdminUserListResponse>('/admin/users', { params })
 }
 
@@ -220,7 +225,15 @@ export function deleteSystemLog(name: string) {
 
 
 /** 管理员手动向指定用户发送召回邮件（每用户每类型仍限一封） */
-export function sendRecallEmails(payload: { recall_type: string; user_ids: string[] }) {
+export function sendRecallEmails(payload: {
+  recall_type: string
+  user_ids: string[]
+  segment?: string; search?: string
+  min_lits?: number; max_lits?: number
+  created_from?: string; created_to?: string
+  login_from?: string; login_to?: string
+}) {
+  // 后端立即返回 {queued, skipped, total}，实际发送在后台进行
   return apiClient.post<{ sent: number; failed: number; total: number; errors?: string[] }>(
     '/admin/recall-emails/send',
     payload,

@@ -145,6 +145,9 @@ class AdminService:
     async def list_users(
         db: AsyncSession, skip: int = 0, limit: int = 50, search: str = "",
         tencent_db: AsyncSession = None, segment: str = "",
+        min_lits: int | None = None, max_lits: int | None = None,
+        created_from: datetime | None = None, created_to: datetime | None = None,
+        login_from: datetime | None = None, login_to: datetime | None = None,
     ) -> tuple[int, list]:
         """List users with literature count. db=Alibaba for User, tencent_db=Tencent for Literature count.
 
@@ -156,6 +159,11 @@ class AdminService:
         - no_api_key        未配置自有 AI Key
         - has_api_key       已配置自有 AI Key
         空字符串 = 全部用户。
+
+        通用筛选（可与 segment 叠加，时间为 UTC naive）：
+        - min_lits / max_lits：文献数区间
+        - created_from / created_to：注册时间区间
+        - login_from / login_to：最后登录时间区间（有该区间时自动排除从未登录用户）
         """
         if tencent_db is None:
             tencent_db = db
@@ -208,7 +216,26 @@ class AdminService:
                 return row.id in engine_user_ids
             return True
 
-        filtered = [row for row in rows if _in_segment(row)]
+        def _in_ranges(row) -> bool:
+            lits = lit_counts.get(row.id, 0)
+            if min_lits is not None and lits < min_lits:
+                return False
+            if max_lits is not None and lits > max_lits:
+                return False
+            if created_from and (row.created_at is None or row.created_at < created_from):
+                return False
+            if created_to and (row.created_at is None or row.created_at > created_to):
+                return False
+            if login_from or login_to:
+                if row.last_login_at is None:
+                    return False
+                if login_from and row.last_login_at < login_from:
+                    return False
+                if login_to and row.last_login_at > login_to:
+                    return False
+            return True
+
+        filtered = [row for row in rows if _in_segment(row) and _in_ranges(row)]
         total = len(filtered)
         page_rows = filtered[skip:skip + limit]
 
